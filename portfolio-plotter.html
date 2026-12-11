@@ -1,0 +1,557 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Portfolio vs. Benchmark Plotter</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/Chart.js/4.4.1/chart.umd.min.js"></script>
+<style>
+  :root{--bg:#f7f7f5;--card:#fff;--ink:#1f2328;--mute:#6b7280;--line:#e5e7eb;--accent:#1d4ed8;}
+  *{box-sizing:border-box}
+  body{margin:0;font:14px/1.45 system-ui,-apple-system,Segoe UI,Roboto,sans-serif;background:var(--bg);color:var(--ink)}
+  .wrap{max-width:1180px;margin:0 auto;padding:20px}
+  h1{font-size:20px;margin:0 0 4px}
+  .sub{color:var(--mute);margin-bottom:16px}
+  .grid{display:grid;grid-template-columns:360px 1fr;gap:16px}
+  @media(max-width:900px){.grid{grid-template-columns:1fr}}
+  .card{background:var(--card);border:1px solid var(--line);border-radius:10px;padding:14px;margin-bottom:16px}
+  .card h2{font-size:13px;text-transform:uppercase;letter-spacing:.04em;color:var(--mute);margin:0 0 10px}
+  table{border-collapse:collapse;width:100%}
+  th,td{padding:5px 6px;text-align:left;border-bottom:1px solid var(--line);font-variant-numeric:tabular-nums}
+  th{font-size:12px;color:var(--mute);font-weight:600}
+  td.num,th.num{text-align:right}
+  input[type=text],input[type=number],input[type=date],select,textarea{font:inherit;padding:5px 7px;border:1px solid #d1d5db;border-radius:6px;background:#fff;width:100%}
+  textarea{min-height:64px;resize:vertical}
+  button{font:inherit;padding:5px 10px;border:1px solid #d1d5db;background:#fff;border-radius:6px;cursor:pointer}
+  button:hover{background:#f3f4f6}
+  button.primary{background:var(--accent);color:#fff;border-color:var(--accent)}
+  button.x{border:none;color:var(--mute);padding:2px 6px}
+  .row{display:flex;gap:8px;align-items:center;margin-bottom:8px;flex-wrap:wrap}
+  .seg{display:inline-flex;border:1px solid #d1d5db;border-radius:6px;overflow:hidden}
+  .seg label{padding:5px 10px;cursor:pointer;border-right:1px solid #d1d5db}
+  .seg label:last-child{border-right:none}
+  .seg input{display:none}
+  .seg input:checked+span{font-weight:600;color:var(--accent)}
+  .drop{border:2px dashed #cbd5e1;border-radius:8px;padding:14px;text-align:center;color:var(--mute);cursor:pointer}
+  .drop.over{border-color:var(--accent);background:#eff6ff}
+  .chips{display:flex;flex-wrap:wrap;gap:6px;margin-top:8px}
+  .chip{background:#eef2ff;border-radius:999px;padding:2px 9px;font-size:12px}
+  .chip.bad{background:#fee2e2}
+  .note{color:var(--mute);font-size:12px}
+  .warn{color:#b45309;font-size:12px;margin:6px 0}
+  .chartbox{position:relative;height:340px}
+  .chartbox.sm{height:280px}
+  .sw{display:inline-block;width:10px;height:10px;border-radius:2px;margin-right:6px}
+  .pos{color:#15803d}.neg{color:#b91c1c}
+  details summary{cursor:pointer;color:var(--accent);margin:6px 0}
+</style>
+</head>
+<body>
+<div class="wrap">
+  <h1>Portfolio vs. Benchmark Plotter</h1>
+  <div class="sub">Build one or more portfolios (by shares or % of portfolio), pick any time period, and compare them against each other and the S&amp;P 500.</div>
+
+  <div class="grid">
+    <div>
+      <div class="card">
+        <h2>1 · Portfolios</h2>
+        <div id="pTabs" class="chips" style="margin:0 0 8px"></div>
+        <div class="row"><input type="text" id="pName" placeholder="Portfolio name" style="flex:1;min-width:120px"><button id="pNew">+ New</button><button id="pDup">Duplicate</button><button id="pDel">Delete</button></div>
+        <div class="note" style="margin-bottom:12px">Tick a portfolio to include it in the comparison; click its name to edit it below.</div>
+        <details>
+          <summary>Import several whole portfolios at once</summary>
+          <div class="note">Paste rows from Excel or a custodian export with three columns: <b>Portfolio, Ticker, Amount</b> (tab or comma separated; a header row is fine; repeated tickers are added together). A portfolio with the same name is replaced.</div>
+          <textarea id="bulkTxt" style="min-height:90px" placeholder="Smith IRA&#9;AAPL&#9;150&#10;Smith IRA&#9;MSFT&#9;80&#10;Jones Trust&#9;VTI&#9;25000&#10;Jones Trust&#9;BND&#9;15000"></textarea>
+          <div class="row" style="margin-top:6px">
+            <div class="seg"><label><input type="radio" name="bulkMode" value="shares" checked><span>Amount = shares</span></label><label><input type="radio" name="bulkMode" value="pct"><span>Amount = $ value or %</span></label></div>
+            <button id="bulkGo" class="primary">Import</button>
+          </div>
+          <div class="note" id="bulkMsg"></div>
+        </details>
+        <h2 style="margin-top:12px">Holdings — <span id="pLabel" style="text-transform:none;letter-spacing:0"></span></h2>
+        <div class="row">
+          <div class="seg">
+            <label><input type="radio" name="mode" value="shares"><span>Shares</span></label>
+            <label><input type="radio" name="mode" value="pct" checked><span>% of portfolio</span></label>
+          </div>
+        </div>
+        <table id="holdTbl">
+          <thead><tr><th>Ticker</th><th class="num" id="valHdr">Shares</th><th class="num">Wt %</th><th></th></tr></thead>
+          <tbody></tbody>
+        </table>
+        <div class="row" style="margin-top:8px">
+          <button id="addRow">+ Add row</button>
+          <button id="clearRows">Clear</button>
+        </div>
+        <details>
+          <summary>Paste a list</summary>
+          <textarea id="pasteHold" placeholder="One per line, e.g.&#10;AWSHX 250&#10;NEWFX, 120.5"></textarea>
+          <div class="row" style="margin-top:6px"><button id="applyPaste">Load list</button></div>
+        </details>
+        <div class="note" id="wtNote"></div>
+      </div>
+
+      <div class="card">
+        <h2>2 · Price history</h2>
+        <div class="drop" id="drop">Drop CSV files here or click to choose<br><span class="note">One file per ticker, named by ticker (e.g. AWSHX.csv, SPY.csv). Yahoo Finance “Historical Data” downloads work as-is.</span></div>
+        <input type="file" id="file" accept=".csv,.txt" multiple hidden>
+        <div class="chips" id="loaded"></div>
+        <div id="missing"></div>
+        <details>
+          <summary>Paste prices instead (one ticker, or one column per ticker)</summary>
+          <div class="row"><input type="text" id="pasteTicker" placeholder="Ticker (e.g. SPY)" style="max-width:150px"></div>
+          <textarea id="pasteCsv" placeholder="Date,Close  — or wide:  Date,AAPL,MSFT,...&#10;2024-01-02,472.65&#10;(tab-separated from Excel / Google Sheets works too)"></textarea>
+          <div class="row" style="margin-top:6px"><button id="addCsv">Add series</button></div>
+        </details>
+        <div class="note" style="margin-top:6px"><b>Preloaded:</b> <span id="preMeta"></span> Drop a CSV with the same ticker name to replace one, or add other tickers as benchmarks.<br>Prices can be a file per ticker, or one wide table (Date + a column per ticker) pasted from Excel or Google Sheets. Single-ticker files need a Date column and an “Adj Close” (preferred) or “Close” column. Use adjusted prices so dividends are included.</div>
+      </div>
+
+      <div class="card">
+        <h2>3 · Period &amp; benchmarks</h2>
+        <div class="row" id="presets">
+          <button data-p="1M">1M</button><button data-p="3M">3M</button><button data-p="6M">6M</button><button data-p="YTD">YTD</button><button data-p="1Y">1Y</button><button data-p="3Y">3Y</button><button data-p="5Y">5Y</button><button data-p="ALL">All</button>
+        </div>
+        <div id="benchList" class="note">Load a non-holding series (e.g. SPY) to use it as a benchmark.</div>
+        <div class="row" style="margin-top:10px">
+          <label style="flex:1">Start<input type="date" id="start"></label>
+          <label style="flex:1">End<input type="date" id="end"></label>
+        </div>
+        <div class="row">
+          <label style="flex:1">Method
+            <select id="method">
+              <option value="bh">Buy &amp; hold (no rebalancing)</option>
+              <option value="rb">Daily rebalanced to start weights</option>
+            </select>
+          </label>
+        </div>
+      </div>
+    </div>
+
+    <div>
+      <div class="card">
+        <h2>Holdings <span style="float:right;text-transform:none;letter-spacing:0">
+          <span class="seg">
+            <label><input type="radio" name="view" value="shares"><span>Shares</span></label>
+            <label><input type="radio" name="view" value="pct" checked><span>%</span></label>
+          </span></span></h2>
+        <div class="chartbox sm"><canvas id="holdChart"></canvas></div>
+        <div class="warn" id="holdWarn"></div>
+      </div>
+
+      <div class="card">
+        <h2>Growth of 100 — portfolios vs. benchmarks <span id="perLbl" style="float:right;text-transform:none;letter-spacing:0"></span></h2>
+        <div class="chartbox"><canvas id="perfChart"></canvas></div>
+        <div class="warn" id="perfWarn"></div>
+      </div>
+
+      <div class="card">
+        <h2>Statistics</h2>
+        <table id="stats"><thead><tr><th>Series</th><th class="num">Total return</th><th class="num">Annualized</th><th class="num">Volatility</th><th class="num">Max drawdown</th><th class="num" id="exH">Excess vs. benchmark</th></tr></thead><tbody></tbody></table>
+        <div class="note" id="statNote" style="margin-top:6px"></div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+const PALETTE=['#1d4ed8','#dc2626','#059669','#d97706','#7c3aed','#0891b2','#be185d','#65a30d','#475569','#ea580c'];
+const LABELS={GSPC:'S&P 500 (^GSPC)',SPY:'S&P 500 (SPY)',IVV:'S&P 500 (IVV)',VOO:'S&P 500 (VOO)'};
+const label=t=>LABELS[t]||t;
+
+const FUNDS=['AWSHX','AMCPX','ANCFX','ANEFX','NEWFX','SMCWX','AHITX'];
+let portfolios=[{name:'Portfolio A',mode:'pct',show:true,holdings:FUNDS.map(t=>({t,v:'14.29'}))}];
+let active=0;
+let holdings=portfolios[0].holdings;
+let prices={};          // ticker -> [[date, price], ...] ascending
+let benchSel=new Set(['SPY','__seen_SPY']);
+let mode='pct', view='pct';
+/* Preloaded weekly adjusted closes (Yahoo Finance, pulled 2026-11-22). Dividends/distributions reinvested. */
+/*PRELOAD_START*/const PRELOAD={"meta":{"asof":"2026-11-22"},"dates":["2021-11-22","2021-11-29","2021-12-06","2021-12-13","2021-12-20","2021-12-27","2022-01-03","2022-01-10","2022-01-17","2022-01-24","2022-01-31","2022-02-07","2022-02-14","2022-02-21","2022-02-28","2022-03-07","2022-03-14","2022-03-21","2022-03-28","2022-04-04","2022-04-11","2022-04-18","2022-04-25","2022-05-02","2022-05-09","2022-05-16","2022-05-23","2022-05-30","2022-06-06","2022-06-13","2022-06-20","2022-06-27","2022-07-04","2022-07-11","2022-07-18","2022-07-25","2022-08-01","2022-08-08","2022-08-15","2022-08-22","2022-08-29","2022-09-05","2022-09-12","2022-09-19","2022-09-26","2022-10-03","2022-10-10","2022-10-17","2022-10-24","2022-10-31","2022-11-07","2022-11-14","2022-11-21","2022-11-28","2022-12-05","2022-12-12","2022-12-19","2022-12-26","2023-01-02","2023-01-09","2023-01-16","2023-01-23","2023-01-30","2023-02-06","2023-02-13","2023-02-20","2023-02-27","2023-03-06","2023-03-13","2023-03-20","2023-03-27","2023-04-03","2023-04-10","2023-04-17","2023-04-24","2023-05-01","2023-05-08","2023-05-15","2023-05-22","2023-05-29","2023-06-05","2023-06-12","2023-06-19","2023-06-26","2023-07-03","2023-07-10","2023-07-17","2023-07-24","2023-07-31","2023-08-07","2023-08-14","2023-08-21","2023-08-28","2023-09-04","2023-09-11","2023-09-18","2023-09-25","2023-10-02","2023-10-09","2023-10-16","2023-10-23","2023-10-30","2023-11-06","2023-11-13","2023-11-20","2023-11-27","2023-12-04","2023-12-11","2023-12-18","2023-12-25","2024-01-01","2024-01-08","2024-01-15","2024-01-22","2024-01-29","2024-02-05","2024-02-12","2024-02-19","2024-02-26","2024-03-04","2024-03-11","2024-03-18","2024-03-25","2024-04-01","2024-04-08","2024-04-15","2024-04-22","2024-04-29","2024-05-06","2024-05-13","2024-05-20","2024-05-27","2024-06-03","2024-06-10","2024-06-17","2024-06-24","2024-07-01","2024-07-08","2024-07-15","2024-07-22","2024-07-29","2024-08-05","2024-08-12","2024-08-19","2024-08-26","2024-09-02","2024-09-09","2024-09-16","2024-09-23","2024-09-30","2024-10-07","2024-10-14","2024-10-21","2024-10-28","2024-11-04","2024-11-11","2024-11-18","2024-11-25","2024-12-02","2024-12-09","2024-12-16","2024-12-23","2024-12-30","2025-01-06","2025-01-13","2025-01-20","2025-01-27","2025-02-03","2025-02-10","2025-02-17","2025-02-24","2025-03-03","2025-03-10","2025-03-17","2025-03-24","2025-03-31","2025-04-07","2025-04-14","2025-04-21","2025-04-28","2025-05-05","2025-05-12","2025-05-19","2025-05-26","2025-06-02","2025-06-09","2025-06-16","2025-06-23","2025-06-30","2025-07-07","2025-07-14","2025-07-21","2025-07-28","2025-08-04","2025-08-11","2025-08-18","2025-08-25","2025-09-01","2025-09-08","2025-09-15","2025-09-22","2025-09-29","2025-10-06","2025-10-13","2025-10-20","2025-10-27","2025-11-03","2025-11-10","2025-11-17","2025-11-24","2025-12-01","2025-12-08","2025-12-15","2025-12-22","2025-12-29","2026-01-05","2026-01-12","2026-01-19","2026-01-26","2026-02-02","2026-02-09","2026-02-16","2026-02-23","2026-03-02","2026-03-09","2026-03-16","2026-03-23","2026-03-30","2026-04-06","2026-04-13","2026-04-20","2026-04-27","2026-05-04","2026-05-11","2026-05-18","2026-05-25","2026-06-01","2026-06-08","2026-06-15","2026-06-22","2026-06-29","2026-07-06","2026-07-13","2026-07-20","2026-07-27","2026-08-03","2026-08-10","2026-08-17","2026-08-24","2026-08-31","2026-09-07","2026-09-14","2026-09-21","2026-09-28","2026-10-05","2026-10-12","2026-10-19","2026-10-26","2026-11-02","2026-11-09","2026-11-16"],
+"AWSHX":[39.4127,39.2246,40.6619,40.2669,41.0361,41.5443,41.0567,40.9674,39.1474,39.5251,40.0128,39.4908,39.0032,39.3878,39.5595,38.6254,40.4052,41.0669,40.8601,40.8877,40.288,39.4057,38.2684,38.5786,37.9169,37.1725,39.3368,38.7578,37.1863,34.973,36.7769,36.4133,36.6343,36.2778,36.8126,37.9677,37.9605,39.1299,38.8518,37.6682,36.6415,37.7609,36.4016,34.7981,33.9605,34.6692,34.2612,35.7645,37.3251,36.8741,38.3559,38.2986,39.0431,39.3868,38.4203,37.8779,38.0095,38.0315,38.5143,38.9678,38.4557,38.9166,39.0775,39.0702,38.8142,37.8193,38.4923,36.8318,36.9808,37.2966,38.4497,38.6334,38.9932,39.03,39.2063,38.8684,38.648,39.1328,39.1989,39.8159,39.9701,40.7483,40.0379,40.9448,40.3402,41.368,41.897,42.222,41.4738,41.5645,40.8541,40.9297,41.5494,41.2244,41.2887,40.3481,40.0598,40.075,40.6288,39.8778,38.9068,40.8184,41.1825,42.0473,42.5404,42.7907,42.7527,44.1245,44.3271,44.5765,44.1167,44.5453,44.9194,45.1922,45.5974,46.1897,46.252,46.9924,47.5379,47.4054,47.2989,48.2997,48.6516,48.0182,47.0408,46.3527,47.3692,47.0408,48.1981,48.9409,48.6516,48.2919,48.5578,49.4136,49.7749,49.6189,50.0787,50.752,50.2429,50.3825,49.6599,49.7584,51.2528,51.9261,52.271,50.325,52.0657,52.671,52.8934,53.1076,53.6101,53.7749,52.9758,52.3662,54.335,52.9429,53.8655,54.4586,54.2609,54.3268,53.0125,53.7017,53.383,52.5731,54.2876,55.4852,55.1492,55.3387,55.8815,55.287,55.2181,54.0291,53.0611,53.4674,52.8363,48.5572,51.1247,50.5887,52.1188,53.5625,53.3031,55.2136,54.2541,55.4038,56.1818,56.1319,55.9147,57.4805,58.476,58.4308,58.4308,59.1639,57.752,58.6118,59.2544,59.7069,59.6888,59.8246,60.6663,60.8617,60.671,61.243,59.7178,60.6619,61.597,60.9434,60.4895,60.6529,60.1263,62.5139,62.0691,62.178,61.9742,62.8706,62.5654,63.6525,63.8909,63.252,63.2806,64.2342,63.6716,64.1484,63.9577,62.3842,61.2208,59.7987,58.9282,60.4779,62.4773,64.3331,64.0461,64.4096,64.7349,64.7253,65.4332,65.7776,64.9167,65.8829,65.8881,65.9479,67.1043,67.204,67.0744,67.3536,67.7723,69.3574,69.3674,68.7892,68.7393,68.2907,67.4134,66.7,66.89,66.22,67.42,67.89,67.73,68.63,67.73,69.63,64.99],
+"AMCPX":[31.3331,30.5297,31.6215,30.9209,31.9502,32.0489,30.2512,29.8846,27.7978,27.8119,28.4957,28.0657,27.4594,27.8401,26.8743,25.9296,28.1291,27.9811,28.1926,27.4594,26.9236,25.6899,24.9073,24.3504,23.9203,23.3,24.717,24.4138,23.2013,21.9412,23.5372,22.8304,23.4916,23.0964,23.864,24.7912,25.2701,26.0073,25.2852,24.2516,23.484,24.5556,23.3548,22.0704,21.6828,22.1008,21.3104,22.23,22.8836,22.04,23.712,23.332,23.5904,24.1148,23.4688,22.9976,22.8152,22.8608,23.142,24.1452,24.2212,24.89,25.3536,24.8748,24.9052,24.1832,24.8368,23.5904,24.0312,24.3352,25.156,24.9432,25.2396,25.3004,25.3992,25.2852,25.346,25.84,25.9389,26.3948,26.2809,26.9523,26.7085,27.3333,26.9294,27.8667,27.9429,28.1868,27.5771,27.379,26.7466,26.9523,27.7981,27.4552,27.1504,26.2132,26.2055,26.3046,26.1979,25.6569,24.9711,26.5484,26.9752,27.76,28.1563,28.4382,28.4306,29.4932,29.8782,29.9568,29.1474,29.9489,30.3497,30.6955,31.2378,31.8822,31.725,32.1886,32.6916,32.5187,32.2515,33.1395,33.1631,32.9902,32.4323,31.0727,32.0079,32.0629,32.723,33.0609,33.1474,32.5894,33.1081,33.7609,33.9692,33.9532,34.506,34.6903,33.785,33.6488,32.9357,33.144,34.3458,34.8505,34.8665,33.2001,34.8345,35.3873,35.5235,35.5475,36.0843,36.2365,35.6597,35.2751,36.9335,35.8279,36.4128,36.9015,37.5985,37.6145,36.6216,36.8764,36.732,36.163,37.0463,37.972,37.7257,37.6918,37.9975,37.0378,36.5282,35.3137,34.6173,34.8126,33.9379,30.8719,32.9187,32.3837,34.1417,35.3817,35.1014,37.1397,36.1715,36.8509,37.7002,37.4521,37.3457,39.0033,39.5795,39.5441,39.8189,40.4216,39.4998,39.9962,40.5458,40.5635,40.5723,40.9624,41.4765,41.9906,41.2992,41.902,40.8915,41.5297,42.4073,42.7175,41.7868,41.8045,41.0865,42.9835,42.948,42.4008,42.475,43.1705,42.7718,43.8197,43.4302,43.05,42.7996,42.1504,41.427,42.1504,41.8907,40.9262,39.8968,39.0807,37.7916,39.3682,41.4085,43.7177,43.9032,43.829,44.5245,44.135,44.3762,45.6003,43.8661,43.9588,45.06,44.12,45.21,45.57,44.4,43.73,44.73,46.52,46.42,45.58,46,45.7,44.94,44.73,45.48,45.42,46.11,44.6,43.87,43.68,42.64,43.75,39.89],
+"ANCFX":[54.1535,53.3272,55.1658,54.5855,55.9281,56.3435,54.9416,54.9712,52.0042,52.1081,52.8795,52.605,51.9301,52.1378,51.0845,49.727,52.8268,53.2879,53.3994,52.7079,51.9791,50.2539,48.7667,48.6105,47.8892,47.0117,49.7706,49.1757,46.6994,43.761,45.9757,45.0548,45.6789,45.2222,46.4171,48.0762,48.3654,49.9941,49.1417,47.5511,46.0975,47.7718,45.6542,43.2349,42.3801,43.5249,42.5862,44.4026,46.051,45.3794,48.0354,47.608,48.3712,49.0275,47.6996,46.8555,46.9957,46.9568,47.9154,49.2637,49.0611,49.9495,50.4172,49.8638,49.7625,48.4532,49.856,47.3543,47.431,48.0875,49.7443,49.5958,50.2992,50.2601,50.6353,50.1742,50.0491,50.9088,51.0729,51.745,51.9013,53.1641,52.3809,53.6547,52.9426,54.6594,54.9205,55.5534,54.5249,54.2717,53.1009,53.3778,54.6436,54.0739,53.947,52.4163,52.1546,52.2339,52.6542,51.6074,50.3384,53.1539,53.9074,55.1763,55.8187,56.2549,56.1281,58.1678,58.8374,59.102,58.0768,58.9862,59.4988,60.1519,61.0613,62.0616,62.0699,63.0206,64.1201,64.2193,63.9699,65.6104,65.8838,65.7015,64.5499,62.6028,64.4421,64.2847,65.95,66.9691,66.9443,65.8838,66.3726,67.6955,68.0548,67.7958,68.9988,69.6003,67.8626,67.5953,65.9578,66.6011,69.0489,69.9596,69.9763,66.3922,69.734,70.9308,71.542,71.7764,72.7809,72.9735,72.2368,71.3997,74.1957,72.0861,73.5511,74.1036,75.0077,75.3844,73.0151,73.725,73.6351,72.5837,74.9292,76.8343,75.6481,75.8638,76.6097,74.8483,73.9047,71.9996,71.2653,71.8327,70.1305,63.7542,67.87,67.1495,70.2476,72.5712,72.4721,75.7683,74.6876,76.1196,77.8127,77.7531,77.7438,80.6038,81.6555,81.8031,82.2275,82.9747,81.0466,82.5042,83.1408,83.3622,83.3253,84.1095,86.0837,86.6745,85.9074,87.4417,85.1126,87.0997,88.6432,88.56,87.4509,87.3215,85.5192,89.8539,89.5581,89.1145,89.0596,90.8238,91.0198,93.1955,93.813,93.4308,93.5582,93.3524,92.3919,93.8816,93.8522,90.8042,89.4615,87.5341,85.1089,87.7796,92.1784,96.479,97.1467,97.7751,100.8385,100.4458,101.0153,103.5092,99.5719,101.3687,103.5056,101.2893,102.0281,102.8667,100.7702,100.4008,101.9981,104.6936,104.8034,103.4856,103.7951,103.5255,102.4174,101.95,102.9,102.55,103.67,101.62,100.37,100.11,98.14,100.7,91.86],
+"ANEFX":[48.9826,47.3747,48.9307,47.7182,49.3317,49.4036,46.4082,45.9689,42.5262,42.1029,43.2531,42.8378,42.007,42.4703,40.6651,39.1395,42.3905,42.3186,42.678,41.36,40.5853,38.6762,37.51,36.7192,36.3198,35.6169,37.2704,36.7991,35.1536,33.3644,35.4492,34.3868,35.4252,35.0338,35.8326,36.879,37.7496,38.7481,37.7736,36.5914,35.4652,36.8231,35.2255,33.4123,32.965,33.652,32.6056,33.8357,34.6025,33.6759,35.8486,35.3933,35.7367,36.3917,35.5371,34.922,34.6744,34.7463,35.2016,36.6633,36.7192,37.6298,38.181,37.6059,37.6218,36.6074,37.7017,35.9684,36.6473,37.1745,38.2129,37.9973,38.4206,38.3567,38.3966,38.189,38.189,39.0596,39.5069,39.9942,39.8424,40.745,40.0341,40.9447,40.3856,41.8393,42.007,42.3984,41.4958,41.0805,40.1859,40.5134,41.7035,41.2802,41.0645,39.6427,39.5309,39.8264,40.0341,39.1954,38.2289,40.3696,40.9766,41.9911,42.5342,42.8617,42.7659,44.315,44.7224,44.8721,43.7164,44.8721,45.5289,46.0111,46.7012,47.8569,47.4827,48.2476,49.0458,48.946,48.4222,49.8523,49.7692,49.6943,48.8047,46.6679,48.2393,48.2892,49.3867,50.268,50.5008,49.42,50.5091,51.8976,52.147,52.1387,53.2611,53.5106,51.6898,51.0745,49.7442,50.4759,52.8621,53.3775,53.4108,50.5091,53.3193,54.0261,54.5499,54.4501,55.5808,55.8801,55.215,54.5748,57.0358,54.6746,55.664,56.2044,57.5014,57.6677,55.9624,56.4432,56.416,55.7629,57.2597,59.1284,58.2666,58.3936,58.9651,57.3413,56.162,54.511,53.8397,54.257,52.4608,47.281,50.4741,49.5851,52.3157,54.2479,54.0846,56.9785,55.8445,56.8968,58.5388,58.4208,58.5388,61.2965,61.7773,61.6594,62.113,62.5937,61.0334,62.3397,63.2741,63.2378,63.5281,64.6076,66.7939,67.7101,66.5036,68.6535,66.9209,68.7443,70.3499,71.1754,69.8147,69.6696,67.7736,71.3024,71.5837,70.9849,71.37,72.96,73.49,75.74,75.27,75.45,75.29,73.77,73.53,75.23,74.98,71.83,70.98,70.18,67.46,69.73,73.46,77.92,78.61,79.77,84.07,83.64,84.44,88.67,84.15,85.59,89.79,87.29,86.95,87.23,82.91,82.71,83.87,85.83,87.09,86.35,86.57,86.5,85.52,85.41,86.55,86.75,87.17,83.09,82.23,81.63,79.18,81.99,74.05],
+"NEWFX":[74.55,73.5293,75.5544,73.4279,75.0667,75.798,73.6394,73.798,71.2605,69.5424,70.8993,70.3794,69.6305,68.7142,64.6085,62.8287,67.1195,67.2076,68.6438,66.8199,65.6658,63.2076,62.0093,60.0886,59.4719,60.2472,62.3089,62.3706,59.7891,56.952,59.1723,57.8683,58.4675,57.2428,58.3882,60.2296,60.6613,62.2737,60.8023,59.7538,57.9564,59.6216,57.2692,54.7229,53.7538,54.9608,53.4013,55.0225,55.2339,56.4146,59.3485,59.0137,59.3573,60.9344,60.0358,58.8386,58.9453,59.0608,60.5893,62.9087,63.1576,63.8863,63.7707,62.7043,62.5266,60.8293,62.5533,60.2694,59.9673,60.9537,62.9354,62.7043,64.0729,63.5308,63.7263,63.8063,63.3708,63.8152,63.7441,64.224,64.6061,66.5345,64.8905,65.9835,65.0504,67.4321,67.281,68.3474,66.5434,66.0191,64.1262,64.5705,65.8325,64.7749,64.9971,63.2376,62.8021,62.4555,62.6066,61.1492,60.4294,63.1131,63.513,65.0238,65.477,65.7702,65.3348,67.0953,67.4688,68.3617,67.2228,67.9517,67.3413,68.0246,68.2706,69.2273,69.6829,70.4209,70.8218,71.2591,71.2955,71.8149,71.8513,72.1247,70.8309,68.8811,71.25,72.0153,72.8262,74.4025,73.7191,72.4162,73.1816,73.0996,73.3456,72.9811,74.4936,75.3865,73.0085,72.1338,70.6122,71.5507,73.7465,74.694,74.858,72.1247,74.3023,75.5232,78.293,78.3203,77.6734,77.0812,75.9241,75.0676,75.833,72.9902,73.6007,73.8102,75.3956,75.2681,73.2085,73.5107,73.4635,73.1519,73.5485,75.3709,74.7099,75.4181,76.2963,76.013,74.4549,75.6542,75.2387,75.843,74.4172,68.9688,70.8856,71.6977,74.606,76.9195,77.1178,79.6578,79.5445,79.7239,81.3103,81.2442,80.6682,83.7937,84.6718,84.0014,84.3508,85.0968,82.4528,84.8513,86.0505,86.296,85.8711,86.4659,88.6472,89.8275,88.7322,90.819,88.4017,90.3374,91.395,92.0937,91.14,91.4233,88.9399,91.6311,92.1598,91.9049,91.91,93.46,94.64,96.95,97.11,98.07,98.82,99.17,99.77,101.33,101.64,95.55,92.88,91.35,90.04,92.82,98.82,102.44,101.91,101.61,106.39,103.85,104.8,108.35,103.45,106.36,110.05,106.6,105.87,107.47,103.32,103.32,106.17,107.35,108.32,109,108.68,108.75,108.45,107.55,108.37,107.14,106.93,101.83,99.7,97.98,95.69,98.06,89.07],
+"SMCWX":[74.9055,72.5747,74.3121,72.505,74.6801,75.3581,71.2809,69.9814,66.0643,64.2375,65.7535,65.81,64.4541,64.6424,61.3091,59.9626,64.2469,63.1358,64.2281,62.1377,61.6575,59.4447,57.4861,55.4333,54.8307,54.6047,56.8081,56.5539,53.8138,50.3957,52.938,51.6763,52.8156,51.5821,53.729,55.4804,56.2526,58.0699,56.1207,54.6518,52.7591,54.7742,52.5237,49.3787,48.955,50.0096,48.5783,49.9437,51.9493,51.5162,54.9437,53.7196,54.3787,55.6876,54.0774,53.2394,52.6932,52.8251,54.1433,56.601,56.7799,57.9004,59.2752,57.7215,58.0134,56.488,57.8722,54.5106,53.7949,54.3128,56.2149,55.019,56.2714,56.4691,56.5539,56.5915,56.1301,56.6198,56.1866,57.4202,57.665,59.0963,57.5803,59.0963,58.2394,60.6311,60.5464,61.0643,59.8401,59.0586,57.1848,57.4578,59.0963,57.6367,57.3448,55.5652,55.471,54.6424,54.0492,52.7309,51.5256,54.6989,54.407,56.7328,57.3166,58.5784,58.7667,61.4974,62.3902,62.7882,60.6179,61.3761,60.7979,61.1391,61.6604,62.7692,63.2337,63.3948,64.3236,64.1814,63.3568,64.2003,64.9206,64.2288,62.4281,60.4188,61.7552,62.4754,63.4232,64.2762,63.8971,63.518,63.1389,62.8166,62.9777,63.0536,63.5938,65.3661,64.5984,64.8259,62.1532,61.8973,64.0677,66.0485,65.9158,62.8451,65.3661,66.5034,67.1857,66.3328,66.854,66.9014,65.3376,65.1765,67.7354,65.1197,66.9583,67.9724,68.5505,67.2142,64.7456,64.7074,64.7932,63.2201,65.0602,66.4426,65.8706,65.7848,66.0803,64.3261,62.8674,62.1428,61.2371,61.6756,60.6269,55.4404,57.6141,58.4531,60.5506,62.5718,63.1057,65.4034,64.4596,65.1269,66.6428,66.4461,66.3889,68.8018,69.7651,69.2596,69.4885,70.3755,68.2868,69.6697,70.4613,71.6344,71.0526,71.7583,71.9491,72.5023,71.1289,72.2924,69.9463,71.1956,72.9505,72.0254,71.0335,70.5567,69.9177,73.1889,73.3129,73.4464,73.39,74.33,73.94,76.5,77.07,77.24,75.88,77.95,77.95,79.3,79.05,74.52,72.21,70.85,70.96,73.33,77.31,81.13,80.23,80.58,82.48,80.31,81.82,82.71,80.11,82.94,84.91,84.38,84.33,83.35,81.2,81.02,80.87,85.07,85.94,83.98,83.52,83.61,82.3,81.41,81.92,82.22,81.79,78.99,77.77,78.55,76.71,78.64,72.04],
+"AHITX":[7.6387,7.6962,7.7405,7.7183,7.7478,7.793,7.7411,7.7411,7.6745,7.5856,7.5982,7.5239,7.4941,7.5313,7.5492,7.4298,7.4671,7.4373,7.5135,7.4236,7.4086,7.3262,7.27,7.1948,7.0895,7.0369,7.2775,7.2662,7.1075,6.896,6.9263,6.8357,6.9115,6.9191,7.0708,7.2169,7.2398,7.316,7.2245,7.1635,7.0659,7.1501,6.9894,6.8669,6.8135,6.8981,6.8212,6.8212,6.9673,6.9232,7.0006,7.0315,7.0702,7.1581,7.1348,7.127,7.1037,7.0783,7.1955,7.2893,7.2658,7.2736,7.3578,7.24,7.1772,7.1536,7.2261,7.163,7.1235,7.1393,7.2826,7.2747,7.3064,7.2747,7.3352,7.3034,7.2954,7.2475,7.2156,7.315,7.323,7.347,7.2909,7.3762,7.3359,7.4407,7.4407,7.4407,7.4455,7.4374,7.3888,7.3969,7.5052,7.4644,7.4726,7.4154,7.4132,7.3065,7.3476,7.249,7.2655,7.4753,7.4505,7.5083,7.5331,7.6731,7.6897,7.8142,7.8724,7.9358,7.8606,7.9274,7.894,7.9274,7.971,7.9626,7.9374,7.9794,8.0183,8.0605,8.0352,8.0774,8.1182,8.0758,8.0249,7.974,8.0164,8.1425,8.1595,8.1937,8.1681,8.1956,8.2042,8.2128,8.2128,8.2388,8.2646,8.3163,8.3336,8.3422,8.37,8.3786,8.4306,8.4826,8.5374,8.5374,8.5636,8.6246,8.6158,8.6526,8.6088,8.6264,8.6001,8.6195,8.6723,8.6283,8.6635,8.7183,8.7537,8.736,8.6475,8.6475,8.7125,8.6769,8.7392,8.7659,8.8097,8.8097,8.8276,8.8008,8.8601,8.8241,8.7612,8.7972,8.7522,8.5815,8.5363,8.6267,8.717,8.7914,8.7823,8.8095,8.746,8.8516,8.8698,8.879,8.9155,8.9703,9.0658,9.0291,9.0383,9.0566,9.0697,9.1159,9.1251,9.1436,9.2186,9.2464,9.2371,9.265,9.2279,9.2941,9.2101,9.2475,9.2661,9.2888,9.2606,9.2419,9.2513,9.3538,9.3538,9.3349,9.3444,9.3538,9.3946,9.4135,9.4325,9.4325,9.4526,9.4717,9.5002,9.5098,9.5261,9.4495,9.3633,9.3346,9.2963,9.4446,9.512,9.5794,9.5408,9.5711,9.5614,9.4936,9.513,9.6101,9.5517,9.5809,9.5809,9.5517,9.6055,9.5957,9.5859,9.537,9.55,9.609,9.5992,9.5599,9.5697,9.5934,9.5341,9.5044,9.4055,9.3959,9.4059,9.386,9.3562,9.41,9.43,9.39,9.31],
+"SPY":[429.2758,424.0848,440.2843,431.6286,441.6997,445.792,437.4666,436.1808,411.0829,414.8091,421.1447,413.4107,407.5632,410.8671,405.6298,394.2728,418.5174,426.2096,426.4261,421.389,412.1811,401.1186,387.8998,387.2784,378.2211,366.8383,390.9691,386.5252,366.9983,345.9466,368.8484,360.4896,367.5152,364.1678,373.5858,389.5659,390.9653,403.8535,399.1634,383.2495,370.8909,384.4693,366.0721,349.3522,339.1265,344.4529,339.5537,355.3717,369.3572,357.3275,378.3675,376.0129,381.9945,386.3429,373.4018,365.5689,365.2254,364.7677,370.1567,380.0954,377.5964,386.9438,393.3058,389.1948,388.4509,378.0733,385.5226,368.0869,373.3981,378.913,391.9727,391.7813,394.9121,394.6631,398.2345,395.075,394.0791,400.81,402.1505,409.7144,411.6102,422.3264,416.3201,425.9975,421.4519,431.7635,434.5505,439.1057,429.3898,428.2751,419.4818,422.8166,433.599,428.1501,427.5869,415.0979,412.2626,414.2493,416.1395,406.1965,396.0606,419.2159,424.9252,434.7428,439.0922,442.757,443.8178,454.4579,458.641,460.2485,453.0926,461.575,467.1428,471.965,478.6852,485.318,483.6816,491.7573,496.5988,495.5047,495.2084,506.2621,508.0687,503.5618,496.1992,480.9592,493.6834,496.6266,505.9027,514.2657,514.2561,512.2453,518.6951,527.2135,530.6001,530.3175,540.4714,545.6847,534.9656,530.5319,519.2868,519.3744,540.1498,547.77,549.2805,526.5561,547.6531,555.4321,558.5793,560.0554,566.5066,571.4036,565.9786,558.1591,584.6968,572.5372,582.0772,588.9583,594.0997,590.5809,579.7603,583.546,580.5449,569.3057,586.0665,596.2561,590.2247,589.1949,597.9528,588.3809,582.7319,564.8236,551.9662,554.7777,546.5934,497.0354,525.2277,517.8206,541.6553,557.5123,555.1318,584.5046,569.6607,579.7731,589.364,587.2589,586.3115,606.6648,616.955,615.258,619.1649,628.5573,613.3835,628.6362,634.8123,636.6572,636.4006,638.5612,648.5948,656.616,654.756,662.0672,646.05,657.2986,670.0214,674.78,663.8083,664.7582,651.9958,676.0958,678.3713,674.4832,675.3154,684.96,677.8753,688.6909,686.2995,683.8883,686.6072,685.2676,676.4663,684.0869,680.6735,667.1689,657.1572,645.301,630.894,652.5244,676.0353,706.5607,710.3416,717.0177,733.9022,735.4444,741.8818,752.6671,733.8325,738.0114,744.8903,727.1843,742.9352,753.08,741.4488,737.0996,745.1796,771.3446,774.417,763.8232,767.4443,768.2822,762.3968,761.69,771.35,769.64,778.57,763.25,759.97,755.72,735.29,754.37,689.81]};/*PRELOAD_END*/
+Object.keys(PRELOAD).forEach(t=>{if(t!=='dates'&&t!=='meta')prices[t]=PRELOAD.dates.map((d,i)=>[d,PRELOAD[t][i]]).filter(x=>x[1]!=null);});
+let holdChart=null, perfChart=null;
+
+try{const sv=JSON.parse(localStorage.getItem('pp_portfolios_v3')||'null');
+  if(sv&&Array.isArray(sv.portfolios)&&sv.portfolios.length){portfolios=sv.portfolios;active=Math.min(sv.active||0,portfolios.length-1);holdings=portfolios[active].holdings;mode=portfolios[active].mode||'pct';}}catch(e){}
+
+const $=id=>document.getElementById(id);
+const fmtPct=x=>(x>=0?'+':'')+(x*100).toFixed(1)+'%';
+const cls=x=>x>=0?'pos':'neg';
+
+/* ---------- CSV ---------- */
+function splitLine(l,d){d=d||',';const out=[];let cur='',q=false;for(const c of l){if(c==='"')q=!q;else if(c===d&&!q){out.push(cur);cur='';}else cur+=c;}out.push(cur);return out.map(x=>x.trim());}
+function dateKey(s){
+  s=s.replace(/"/g,'').trim();
+  if(/^\d{4}-\d{2}-\d{2}/.test(s))return s.slice(0,10);
+  const d=new Date(s);if(isNaN(d))return null;
+  return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+}
+function parseTable(text,fallback){
+  const lines=text.split(/\r?\n/).filter(l=>l.trim());
+  if(lines.length<3)throw new Error('too few rows');
+  const d=lines[0].includes('\t')?'\t':',';
+  const rawHdr=splitLine(lines[0],d);
+  const hdr=rawHdr.map(x=>x.toLowerCase());
+  let di=hdr.indexOf('date');if(di<0)di=0;
+  let pi=['adj close','adj_close','adjclose','close','price','close/last'].map(x=>hdr.indexOf(x)).find(x=>x>=0);
+  const cells=lines.slice(1).map(l=>splitLine(l,d));
+  const build=ci=>{
+    const m=new Map();
+    cells.forEach(c=>{const k=dateKey(c[di]||'');const p=parseFloat((c[ci]||'').replace(/[$,]/g,''));if(k&&isFinite(p)&&p>0)m.set(k,p);});
+    const arr=[...m.entries()].sort((a,b)=>a[0]<b[0]?-1:1);
+    if(arr.length<2)throw new Error('no usable rows');
+    return arr;
+  };
+  const others=hdr.map((_,i)=>i).filter(i=>i!==di);
+  if(pi===undefined&&others.length>1){
+    const out={};
+    others.forEach(i=>{const t=tickerFromName(rawHdr[i]);if(!t)return;try{out[t]=build(i);}catch(e){}});
+    if(!Object.keys(out).length)throw new Error('no usable rows');
+    return out;
+  }
+  if(pi===undefined)pi=others.length?others[0]:1;
+  if(!fallback)throw new Error('enter a ticker name first');
+  return {[fallback]:build(pi)};
+}
+function tickerFromName(n){return n.replace(/\.[^.]+$/,'').replace(/\s*\(\d+\)$/,'').replace(/^\^/,'').replace(/[^A-Za-z0-9.\-]/g,'').toUpperCase();}
+const isHeld=t=>portfolios.some(p=>p.holdings.some(h=>h.t===t));
+function addSeries(t,arr){
+  prices[t]=arr;
+  const held=isHeld(t);
+  if(!held&&!benchSel.has('__seen_'+t)){benchSel.add(t);benchSel.add('__seen_'+t);}
+}
+async function loadFiles(files){
+  for(const f of files){
+    const t=tickerFromName(f.name);
+    try{const o=parseTable(await f.text(),t);for(const k in o){addSeries(k,o[k]);delete errs[k];}delete errs[t];}
+    catch(e){errs[t||f.name]=e.message;}
+  }
+  refresh();
+}
+const errs={};
+
+/* ---------- UI: holdings ---------- */
+function weights(){
+  // returns {ticker: weight 0..1} using latest price for shares mode
+  const hs=holdings.filter(h=>h.t&&+h.v>0);
+  if(!hs.length)return {w:{},missing:[]};
+  if(mode==='pct'){
+    const tot=hs.reduce((a,h)=>a+ +h.v,0);
+    const w={};hs.forEach(h=>w[h.t]=(+h.v)/tot);
+    return {w,missing:[],total:tot};
+  }
+  const w={},missing=[];let tot=0;
+  hs.forEach(h=>{const p=prices[h.t];if(p&&p.length){const val=+h.v*p[p.length-1][1];w[h.t]=val;tot+=val;}else missing.push(h.t);});
+  Object.keys(w).forEach(k=>w[k]/=tot);
+  return {w,missing,total:tot};
+}
+function renderTable(){
+  const tb=$('holdTbl').querySelector('tbody');tb.innerHTML='';
+  const {w}=weights();
+  holdings.forEach((h,i)=>{
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><input type="text" value="${h.t}" data-i="${i}" data-f="t" style="text-transform:uppercase"></td>
+      <td class="num"><input type="number" step="any" min="0" value="${h.v}" data-i="${i}" data-f="v" style="text-align:right"></td>
+      <td class="num" data-wt="${i}">${w[h.t]?(w[h.t]*100).toFixed(1):'–'}</td>
+      <td><button class="x" data-del="${i}">✕</button></td>`;
+    tb.appendChild(tr);
+  });
+  $('valHdr').textContent=mode==='shares'?'Shares':'% of portfolio';
+}
+$('holdTbl').addEventListener('input',e=>{
+  const i=e.target.dataset.i,f=e.target.dataset.f;if(i===undefined)return;
+  holdings[i][f]=f==='t'?e.target.value.trim().toUpperCase():e.target.value;
+  refresh(true);
+});
+$('holdTbl').addEventListener('click',e=>{
+  const d=e.target.dataset.del;if(d===undefined)return;
+  holdings.splice(+d,1);if(!holdings.length)holdings.push({t:'',v:''});refresh();
+});
+$('addRow').onclick=()=>{holdings.push({t:'',v:''});refresh();};
+$('clearRows').onclick=()=>{holdings=[{t:'',v:''}];refresh();};
+$('applyPaste').onclick=()=>{
+  const rows=$('pasteHold').value.split(/\r?\n/).map(l=>l.trim().split(/[\s,\t]+/)).filter(a=>a[0]).map(a=>({t:a[0].toUpperCase().replace(/^\^/,''),v:a[1]||''}));
+  if(rows.length){holdings=rows;refresh();}
+};
+document.querySelectorAll('input[name=mode]').forEach(r=>r.onchange=()=>{
+  mode=r.value;
+  if(mode==='pct'){view='pct';document.querySelector('input[name=view][value=pct]').checked=true;}
+  refresh();
+});
+document.querySelectorAll('input[name=view]').forEach(r=>r.onchange=()=>{view=r.value;refresh(true);});
+
+/* ---------- UI: data loading ---------- */
+const drop=$('drop'),file=$('file');
+drop.onclick=()=>file.click();
+file.onchange=()=>{loadFiles([...file.files]);file.value='';};
+['dragover','dragenter'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.add('over');}));
+['dragleave','drop'].forEach(ev=>drop.addEventListener(ev,e=>{e.preventDefault();drop.classList.remove('over');}));
+drop.addEventListener('drop',e=>loadFiles([...e.dataTransfer.files]));
+$('addCsv').onclick=()=>{
+  const t=tickerFromName($('pasteTicker').value||'');
+  try{const o=parseTable($('pasteCsv').value,t);for(const k in o){addSeries(k,o[k]);delete errs[k];}$('pasteCsv').value='';}
+  catch(e){errs[t||'paste']=e.message;}
+  refresh();
+};
+function renderChips(){
+  const pm=$('preMeta');
+  if(pm)pm.textContent=Object.keys(PRELOAD).filter(k=>k!=='dates'&&k!=='meta').join(', ')+' — weekly adjusted close (distributions reinvested), '+PRELOAD.dates[0]+' → '+PRELOAD.dates[PRELOAD.dates.length-1]+(PRELOAD.meta&&PRELOAD.meta.asof?', pulled '+PRELOAD.meta.asof:'')+'.';
+  const c=$('loaded');c.innerHTML='';
+  Object.keys(prices).forEach(t=>{
+    const x=prices[t];if(!x)return;
+    const el=document.createElement('span');el.className='chip';
+    el.textContent=`${label(t)} · ${x.length} pts · ${x[0][0]} → ${x[x.length-1][0]}`;
+    c.appendChild(el);
+  });
+  Object.keys(errs).forEach(t=>{const el=document.createElement('span');el.className='chip bad';el.textContent=t+': '+errs[t];c.appendChild(el);});
+}
+function renderMissing(){
+  const need=new Set();
+  portfolios.forEach(p=>{if(!p.show)return;p.holdings.forEach(h=>{if(h.t&&+h.v>0&&!prices[h.t])need.add(h.t);});});
+  const el=$('missing');
+  if(!need.size){el.innerHTML='';return;}
+  const list=[...need];
+  el.innerHTML=`<div class="warn" style="margin-top:8px"><b>No price data yet for ${list.length} ticker${list.length>1?'s':''}:</b> ${list.map(esc).join(', ')}. Drop their CSVs above or paste a wide price table below; until then they are left out of the charts.</div><button id="copyMiss">Copy ticker list</button>`;
+  $('copyMiss').onclick=async()=>{try{await navigator.clipboard.writeText(list.join(', '));$('copyMiss').textContent='Copied';}catch(e){$('copyMiss').textContent=list.join(', ');}};
+}
+function renderBench(){
+  const keys=Object.keys(prices).filter(t=>prices[t]&&!isHeld(t));
+  const box=$('benchList');
+  if(!keys.length){box.className='note';box.textContent='Load a non-holding series (e.g. SPY) to use it as a benchmark.';return;}
+  box.className='';box.innerHTML='';
+  keys.forEach(t=>{
+    const l=document.createElement('label');l.style.cssText='display:block;margin-bottom:3px';
+    l.innerHTML=`<input type="checkbox" ${benchSel.has(t)?'checked':''} data-b="${t}"> ${label(t)}`;
+    box.appendChild(l);
+  });
+}
+$('benchList').addEventListener('change',e=>{const t=e.target.dataset.b;if(!t)return;e.target.checked?benchSel.add(t):benchSel.delete(t);refresh(true);});
+['start','end','method'].forEach(id=>$(id).addEventListener('change',()=>refresh(true)));
+
+/* ---------- compute ---------- */
+function stats(idx,dates){
+  const n=idx.length;if(n<2)return null;
+  const tot=idx[n-1]/idx[0]-1;
+  const yrs=(new Date(dates[n-1])-new Date(dates[0]))/(365.25*864e5);
+  const ann=yrs>0.05?Math.pow(1+tot,1/yrs)-1:null;
+  const r=[];for(let i=1;i<n;i++)r.push(idx[i]/idx[i-1]-1);
+  const mu=r.reduce((a,b)=>a+b,0)/r.length;
+  const sd=Math.sqrt(r.reduce((a,b)=>a+(b-mu)*(b-mu),0)/Math.max(1,r.length-1));
+  // annualization factor from observed frequency
+  const perYear=yrs>0?r.length/yrs:252;
+  let peak=idx[0],dd=0;idx.forEach(v=>{peak=Math.max(peak,v);dd=Math.min(dd,v/peak-1);});
+  return {tot,ann,vol:sd*Math.sqrt(perYear),dd};
+}
+let bounds=['',''];
+function computeAll(){
+  const warn=[];
+  const benches=[...benchSel].filter(t=>prices[t]&&!t.startsWith('__seen_')&&!isHeld(t));
+  const usable=[];
+  portfolios.forEach((p,pi)=>{
+    if(!p.show)return;
+    const hs=p.holdings.filter(h=>h.t&&+h.v>0&&prices[h.t]);
+    const skipped=p.holdings.filter(h=>h.t&&+h.v>0&&!prices[h.t]).map(h=>h.t);
+    if(skipped.length)warn.push(p.name+': no price data for '+skipped.join(', ')+' (excluded).');
+    if(hs.length)usable.push({p,pi,hs});
+  });
+  if(!usable.length)return {warn,msg:'Tick at least one portfolio that has holdings with loaded price data.'};
+  const need=[...new Set([...usable.flatMap(u=>u.hs.map(h=>h.t)),...benches])];
+  let common=null;
+  need.forEach(t=>{const ds=new Set(prices[t].map(r=>r[0]));common=common?new Set([...common].filter(d=>ds.has(d))):ds;});
+  const all=[...common].sort();
+  bounds=[all[0]||'',all[all.length-1]||''];
+  let dates=all;
+  const s0=$('start').value,e0=$('end').value;
+  if(s0)dates=dates.filter(d=>d>=s0);
+  if(e0)dates=dates.filter(d=>d<=e0);
+  if(dates.length<2)return {warn,msg:'Fewer than 2 overlapping dates in that period. Data runs '+bounds[0]+' → '+bounds[1]+'; widen the period.'};
+  const px={};need.forEach(t=>{const m=new Map(prices[t]);px[t]=dates.map(d=>m.get(d));});
+  const series=[];
+  usable.forEach(({p,pi,hs})=>{
+    const units={};
+    hs.forEach(h=>{units[h.t]=p.mode==='shares'?+h.v:(+h.v)/px[h.t][0];});
+    const v0=hs.reduce((a,h)=>a+units[h.t]*px[h.t][0],0);
+    const w0={};hs.forEach(h=>w0[h.t]=units[h.t]*px[h.t][0]/v0);
+    let port;
+    if($('method').value==='bh'){
+      port=dates.map((_,i)=>100*hs.reduce((a,h)=>a+units[h.t]*px[h.t][i],0)/v0);
+    }else{
+      port=[100];
+      for(let i=1;i<dates.length;i++){
+        const r=hs.reduce((a,h)=>a+w0[h.t]*(px[h.t][i]/px[h.t][i-1]-1),0);
+        port.push(port[i-1]*(1+r));
+      }
+    }
+    series.push({name:p.name||('Portfolio '+(pi+1)),data:port,kind:'port',ci:pi});
+  });
+  benches.forEach(t=>series.push({name:label(t),data:px[t].map(v=>100*v/px[t][0]),kind:'bench'}));
+  return {dates,series,warn};
+}
+
+/* ---------- render ---------- */
+function drawHold(){
+  const {w,missing}=weights();
+  const hs=holdings.filter(h=>h.t&&+h.v>0);
+  const warn=[];
+  let labels,data,title;
+  if(view==='shares'&&mode==='shares'){
+    labels=hs.map(h=>h.t);data=hs.map(h=>+h.v);title='Shares';
+  }else{
+    const ok=hs.filter(h=>w[h.t]!==undefined);
+    labels=ok.map(h=>h.t);data=ok.map(h=>+(w[h.t]*100).toFixed(2));title='% of portfolio';
+    if(missing&&missing.length)warn.push('Percent view needs prices for: '+missing.join(', ')+'. Load their CSVs.');
+  }
+  if(mode==='pct'&&view==='shares')warn.push('Share counts are not available when holdings are entered as percentages.');
+  $('holdWarn').textContent=warn.join(' ');
+  if(holdChart)holdChart.destroy();
+  holdChart=new Chart($('holdChart'),{
+    type:'bar',
+    data:{labels,datasets:[{data,backgroundColor:labels.map((_,i)=>PALETTE[i%PALETTE.length]),borderRadius:4}]},
+    options:{indexAxis:'y',maintainAspectRatio:false,plugins:{legend:{display:false},tooltip:{callbacks:{label:c=>c.parsed.x.toLocaleString(undefined,{maximumFractionDigits:2})+(title==='Shares'?' sh':'%')}}},
+      scales:{x:{title:{display:true,text:title},beginAtZero:true},y:{ticks:{autoSkip:false}}}}
+  });
+}
+const BENCH_COL=['#111827','#6b7280','#9ca3af','#374151'];
+function drawPerf(){
+  const r=computeAll();
+  $('perfWarn').textContent=(r.warn||[]).join(' ');
+  const tb=$('stats').querySelector('tbody');tb.innerHTML='';
+  if(perfChart){perfChart.destroy();perfChart=null;}
+  $('perLbl').textContent='';
+  if(!r.series){$('statNote').textContent=r.msg||'';return;}
+  let bi=0;
+  r.series.forEach(x=>{x.color=x.kind==='port'?PALETTE[x.ci%PALETTE.length]:BENCH_COL[bi++%BENCH_COL.length];});
+  perfChart=new Chart($('perfChart'),{
+    type:'line',
+    data:{labels:r.dates,datasets:r.series.map(x=>({label:x.name,data:x.data,borderColor:x.color,backgroundColor:'transparent',borderWidth:x.kind==='port'?2.4:1.8,borderDash:x.kind==='port'?[]:[6,4],pointRadius:0,pointHitRadius:6,tension:0}))},
+    options:{maintainAspectRatio:false,interaction:{mode:'index',intersect:false},
+      plugins:{tooltip:{callbacks:{label:c=>c.dataset.label+': '+c.parsed.y.toFixed(1)}}},
+      scales:{x:{ticks:{maxTicksLimit:8,autoSkip:true}},y:{title:{display:true,text:'Index (start = 100)'}}}}
+  });
+  const st=r.series.map(x=>stats(x.data,r.dates));
+  const bench=r.series.findIndex(x=>x.kind==='bench');
+  $('exH').textContent=bench>=0?'Excess vs. '+r.series[bench].name:'Excess vs. benchmark';
+  r.series.forEach((x,i)=>{
+    const q=st[i];if(!q)return;
+    let ex='–';
+    if(x.kind==='port'&&bench>=0&&st[bench]){const d=(q.tot-st[bench].tot)*100;ex=`<span class="${cls(d)}">${d>=0?'+':''}${d.toFixed(1)} pts</span>`;}
+    const tr=document.createElement('tr');
+    tr.innerHTML=`<td><span class="sw" style="background:${x.color}"></span>${esc(x.name)}${x.kind==='bench'?' <span class="note">(benchmark)</span>':''}</td>
+      <td class="num ${cls(q.tot)}">${fmtPct(q.tot)}</td>
+      <td class="num ${q.ann===null?'':cls(q.ann)}">${q.ann===null?'–':fmtPct(q.ann)}</td>
+      <td class="num">${(q.vol*100).toFixed(1)}%</td>
+      <td class="num neg">${(q.dd*100).toFixed(1)}%</td>
+      <td class="num">${ex}</td>`;
+    tb.appendChild(tr);
+  });
+  $('perLbl').textContent=r.dates[0]+' → '+r.dates[r.dates.length-1];
+  $('statNote').textContent=`${r.dates.length} weekly observations; every series starts at 100 on the first date of the period. Data on file runs ${bounds[0]} → ${bounds[1]}. Returns use the price series you loaded (adjusted close includes distributions).`;
+}
+function persist(){try{localStorage.setItem('pp_portfolios_v3',JSON.stringify({portfolios,active}));}catch(e){}}
+function refresh(keepInputs){
+  portfolios[active].holdings=holdings;portfolios[active].mode=mode;
+  persist();
+  if(!keepInputs)renderTable();
+  else{ // update weight column only so typing isn't interrupted
+    const {w}=weights();
+    holdings.forEach((h,i)=>{const c=document.querySelector(`[data-wt="${i}"]`);if(c)c.textContent=w[h.t]?(w[h.t]*100).toFixed(1):'–';});
+  }
+  const {w,missing,total}=weights();
+  $('wtNote').textContent=mode==='pct'&&total?`Weights sum to ${total.toFixed(1)} — normalized to 100%.`:(missing&&missing.length?'Latest-price weights need CSVs for: '+missing.join(', '):'');
+  renderChips();renderBench();renderMissing();renderTabs();drawHold();drawPerf();
+}
+/* ---------- portfolios & period ---------- */
+const esc=x=>String(x).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+const ymd=d=>d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');
+function syncRadios(){
+  const m=document.querySelector('input[name=mode][value='+mode+']');if(m)m.checked=true;
+  const v=document.querySelector('input[name=view][value='+view+']');if(v)v.checked=true;
+}
+function renderTabs(){
+  const t=$('pTabs');t.innerHTML='';
+  portfolios.forEach((p,i)=>{
+    const col=PALETTE[i%PALETTE.length];
+    const c=document.createElement('span');c.className='chip';c.dataset.i=i;
+    c.style.cssText='display:inline-flex;gap:6px;align-items:center;cursor:pointer;padding:3px 10px;'+(i===active?'outline:2px solid '+col+';background:#fff;':'');
+    c.innerHTML=`<input type="checkbox" data-inc="${i}" ${p.show?'checked':''}><span class="sw" style="background:${col};margin:0"></span><span>${esc(p.name||'(unnamed)')}</span>`;
+    t.appendChild(c);
+  });
+  if(document.activeElement!==$('pName'))$('pName').value=portfolios[active].name;
+  $('pLabel').textContent=portfolios[active].name;
+  $('pDel').disabled=portfolios.length<2;
+}
+function selectPortfolio(i){
+  portfolios[active].holdings=holdings;portfolios[active].mode=mode;
+  active=i;holdings=portfolios[i].holdings;mode=portfolios[i].mode||'pct';
+  if(mode==='pct')view='pct';
+  syncRadios();refresh();
+}
+$('pTabs').addEventListener('click',e=>{
+  const chip=e.target.closest('.chip');if(!chip)return;
+  const i=+chip.dataset.i;
+  if(e.target.dataset.inc!==undefined){portfolios[i].show=e.target.checked;refresh(true);return;}
+  if(i!==active)selectPortfolio(i);
+});
+$('pName').addEventListener('input',e=>{portfolios[active].name=e.target.value;refresh(true);});
+$('pNew').onclick=()=>{
+  portfolios[active].holdings=holdings;portfolios[active].mode=mode;
+  portfolios.push({name:'Portfolio '+String.fromCharCode(65+(portfolios.length%26)),mode:'pct',show:true,holdings:[{t:'',v:''}]});
+  selectPortfolio(portfolios.length-1);
+};
+$('pDup').onclick=()=>{
+  portfolios[active].holdings=holdings;portfolios[active].mode=mode;
+  const src=portfolios[active];
+  portfolios.push({name:(src.name||'Portfolio')+' copy',mode:src.mode,show:true,holdings:src.holdings.map(h=>({t:h.t,v:h.v}))});
+  selectPortfolio(portfolios.length-1);
+};
+$('pDel').onclick=()=>{
+  if(portfolios.length<2)return;
+  portfolios.splice(active,1);active=Math.min(active,portfolios.length-1);
+  holdings=portfolios[active].holdings;mode=portfolios[active].mode||'pct';
+  if(mode==='pct')view='pct';
+  syncRadios();refresh();
+};
+$('presets').addEventListener('click',e=>{
+  const k=e.target.dataset.p;if(!k)return;
+  if(k==='ALL'){$('start').value='';$('end').value='';refresh(true);return;}
+  const end=bounds[1];if(!end)return;
+  const d=new Date(end+'T00:00:00');let start;
+  if(k==='YTD')start=d.getFullYear()+'-01-01';
+  else{const n=+k.slice(0,-1);if(k.endsWith('M'))d.setMonth(d.getMonth()-n);else d.setFullYear(d.getFullYear()-n);start=ymd(d);}
+  $('start').value=start;$('end').value='';refresh(true);
+});
+$('bulkGo').onclick=()=>{
+  const bm=document.querySelector('input[name=bulkMode]:checked').value;
+  const groups=new Map();let skipped=0;
+  $('bulkTxt').value.split(/\r?\n/).filter(l=>l.trim()).forEach((l,idx)=>{
+    const c=splitLine(l,l.includes('\t')?'\t':',');
+    const v=parseFloat(String(c[2]||'').replace(/[$,%\s]/g,''));
+    const t=String(c[1]||'').toUpperCase().replace(/[^A-Z0-9.\-]/g,'');
+    if(c.length<3||!c[0]||!t||!isFinite(v)||v<=0){if(idx>0)skipped++;return;}
+    if(!groups.has(c[0]))groups.set(c[0],new Map());
+    const g=groups.get(c[0]);g.set(t,(g.get(t)||0)+v);
+  });
+  if(!groups.size){$('bulkMsg').textContent='No valid rows found. Each row needs Portfolio, Ticker, Amount.';return;}
+  portfolios[active].holdings=holdings;portfolios[active].mode=mode;
+  let total=0;
+  groups.forEach((m,name)=>{
+    const hs=[...m.entries()].map(([t,v])=>({t,v:String(+v.toFixed(6))}));total+=hs.length;
+    const ex=portfolios.find(q=>q.name===name);
+    if(ex){ex.holdings=hs;ex.mode=bm;ex.show=true;}else portfolios.push({name,mode:bm,show:true,holdings:hs});
+  });
+  holdings=portfolios[active].holdings;mode=portfolios[active].mode;
+  $('bulkMsg').textContent=`Imported ${groups.size} portfolio${groups.size>1?'s':''} (${total} holdings).`+(skipped?` Skipped ${skipped} unreadable row${skipped>1?'s':''}.`:'');
+  selectPortfolio(portfolios.findIndex(q=>q.name===[...groups.keys()][0]));
+};
+syncRadios();
+refresh();
+</script>
+</body>
+</html>
