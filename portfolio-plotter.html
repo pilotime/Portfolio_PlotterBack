@@ -103,7 +103,7 @@
           <textarea id="pasteCsv" placeholder="Date,Close  — or wide:  Date,AAPL,MSFT,...&#10;2024-01-02,472.65&#10;(tab-separated from Excel / Google Sheets works too)"></textarea>
           <div class="row" style="margin-top:6px"><button id="addCsv">Add series</button></div>
         </details>
-        <div class="note" style="margin-top:6px"><b>Preloaded:</b> <span id="preMeta"></span> Drop a CSV with the same ticker name to replace one, or add other tickers as benchmarks.<br>Prices can be a file per ticker, or one wide table (Date + a column per ticker) pasted from Excel or Google Sheets. Single-ticker files need a Date column and an “Adj Close” (preferred) or “Close” column. Use adjusted prices so dividends are included.</div>
+        <div class="note" style="margin-top:6px"><b>Preloaded:</b> <span id="preMeta"></span><span id="staleMeta" class="warn" style="display:none"></span> Drop a CSV with the same ticker name to replace one, or add other tickers as benchmarks.<br>Prices can be a file per ticker, or one wide table (Date + a column per ticker) pasted from Excel or Google Sheets. Single-ticker files need a Date column and an “Adj Close” (preferred) or “Close” column. Use adjusted prices so dividends are included.</div>
       </div>
 
       <div class="card">
@@ -120,7 +120,7 @@
           <label style="flex:1">Method
             <select id="method">
               <option value="bh">Buy &amp; hold (no rebalancing)</option>
-              <option value="rb">Daily rebalanced to start weights</option>
+              <option value="rb">Weekly rebalanced to start weights</option>
             </select>
           </label>
         </div>
@@ -155,6 +155,8 @@
 
 <script>
 const PALETTE=['#1d4ed8','#dc2626','#059669','#d97706','#7c3aed','#0891b2','#be185d','#65a30d','#475569','#ea580c'];
+const REFRESH_URL='https://github.com/pilotime/Portfolio_PlotterBack/actions/workflows/refresh-prices.yml';
+const SRC_NAMES={yahoo:'Yahoo Finance',tiingo:'Tiingo'};
 const LABELS={GSPC:'S&P 500 (^GSPC)',SPY:'S&P 500 (SPY)',IVV:'S&P 500 (IVV)',VOO:'S&P 500 (VOO)'};
 const label=t=>LABELS[t]||t;
 
@@ -302,7 +304,16 @@ $('addCsv').onclick=()=>{
 };
 function renderChips(){
   const pm=$('preMeta');
-  if(pm)pm.textContent=Object.keys(PRELOAD).filter(k=>k!=='dates'&&k!=='meta').join(', ')+' — weekly adjusted close (distributions reinvested), '+PRELOAD.dates[0]+' → '+PRELOAD.dates[PRELOAD.dates.length-1]+(PRELOAD.meta&&PRELOAD.meta.asof?', pulled '+PRELOAD.meta.asof:'')+'.';
+  if(pm){
+    const tick=Object.keys(PRELOAD).filter(k=>k!=='dates'&&k!=='meta');
+    const meta=PRELOAD.meta||{}, last=PRELOAD.dates[PRELOAD.dates.length-1];
+    const by={};tick.forEach(t=>{const s=SRC_NAMES[(meta.sources||{})[t]]||'Yahoo Finance';(by[s]=by[s]||[]).push(t);});
+    const src=Object.keys(by).length===1?Object.keys(by)[0]:Object.entries(by).map(([s,ts])=>s+' ('+ts.join(', ')+')').join('; ');
+    pm.textContent=tick.join(', ')+' — weekly adjusted close (distributions reinvested), '+PRELOAD.dates[0]+' → '+last+', from '+src+(meta.asof?', pulled '+meta.asof:'')+'.';
+    const age=Math.round((Date.now()-new Date(last+'T00:00:00Z'))/864e5);
+    const sm=$('staleMeta');sm.style.display=age>14?'block':'none';
+    sm.textContent=age>14?'Prices end with the week of '+last+' ('+age+' days ago). Run “Refresh prices” on GitHub, then get the updated page from the repo.':'';
+  }
   const c=$('loaded');c.innerHTML='';
   Object.keys(prices).forEach(t=>{
     const x=prices[t];if(!x)return;
@@ -318,7 +329,7 @@ function renderMissing(){
   const el=$('missing');
   if(!need.size){el.innerHTML='';return;}
   const list=[...need];
-  el.innerHTML=`<div class="warn" style="margin-top:8px"><b>No price data yet for ${list.length} ticker${list.length>1?'s':''}:</b> ${list.map(esc).join(', ')}. Drop their CSVs above or paste a wide price table below; until then they are left out of the charts.</div><button id="copyMiss">Copy ticker list</button>`;
+  el.innerHTML=`<div class="warn" style="margin-top:8px"><b>No price data yet for ${list.length} ticker${list.length>1?'s':''}:</b> ${list.map(esc).join(', ')}. They are left out of the charts until their prices are loaded.<br>To add them: copy the list, open <a href="${REFRESH_URL}" target="_blank" rel="noopener">Refresh prices</a> on GitHub, choose “Run workflow”, paste the list and run it. When the run finishes, get the updated <code>portfolio-plotter.html</code> from the repo (download it, or <code>git pull</code>). Or drop their CSVs above / paste a wide price table below.</div><button id="copyMiss">Copy ticker list</button>`;
   $('copyMiss').onclick=async()=>{try{await navigator.clipboard.writeText(list.join(', '));$('copyMiss').textContent='Copied';}catch(e){$('copyMiss').textContent=list.join(', ');}};
 }
 function renderBench(){
