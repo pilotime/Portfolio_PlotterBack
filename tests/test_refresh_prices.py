@@ -95,6 +95,18 @@ class Http(unittest.TestCase):
             self.assertEqual(rp.http_json("http://x", sleep=lambda s: None), {"a": 1})
             self.assertEqual(u.call_count, 2)
 
+    def test_connection_reset_while_reading_is_retried(self):
+        ok = mock.MagicMock()
+        ok.__enter__.return_value = io.BytesIO(b'{"a": 1}')
+        with mock.patch("urllib.request.urlopen", side_effect=[ConnectionResetError(), ok]):
+            self.assertEqual(rp.http_json("http://x", sleep=lambda s: None), {"a": 1})
+
+    def test_incomplete_read_becomes_fetch_error(self):
+        import http.client
+        with mock.patch("urllib.request.urlopen", side_effect=http.client.IncompleteRead(b"")):
+            with self.assertRaises(rp.FetchError):
+                rp.http_json("http://x", sleep=lambda s: None)
+
     def test_404_not_retried(self):
         with mock.patch("urllib.request.urlopen", side_effect=self._err(404)) as u:
             with self.assertRaises(rp.FetchError):
@@ -154,6 +166,22 @@ class Merge(unittest.TestCase):
         _, notes = rp.merge(self.preload(S=old), {"S": new}, TODAY)
         self.assertIn("disagree", notes["S"])
 
+    def test_full_repull_with_changed_week_is_flagged(self):
+        # The Action re-pulls everything, so no stored week lies outside the new pull.
+        wk = [(date(2026, 1, 5) + timedelta(weeks=i)).isoformat() for i in range(6)]
+        old = {d: 100.0 + i for i, d in enumerate(wk)}
+        new = dict(old, **{wk[3]: 95.0})
+        out, notes = rp.merge(self.preload(F=old), {"F": new}, TODAY)
+        self.assertIn(wk[3], notes["F"])
+        self.assertEqual(rp.series_of(out)["F"][wk[3]], 95.0)
+
+    def test_full_repull_after_distribution_not_flagged(self):
+        wk = [(date(2026, 1, 5) + timedelta(weeks=i)).isoformat() for i in range(6)]
+        old = {d: 100.0 + i for i, d in enumerate(wk)}
+        new = {d: round(v * 0.96, 4) for d, v in old.items()}
+        _, notes = rp.merge(self.preload(F=old), {"F": new}, TODAY)
+        self.assertEqual(notes, {})
+
     def test_no_overlap_drops_old_with_note(self):
         _, notes = rp.merge(self.preload(A={"2020-01-06": 1.0, "2020-01-13": 1.0}),
                             {"A": {"2026-01-05": 2.0, "2026-01-12": 2.0}}, TODAY)
@@ -202,6 +230,14 @@ class Main(unittest.TestCase):
         self.assertNotIn("BAD", pre)
         self.assertEqual(pre["meta"]["sources"], {"GOOD": "yahoo"})
         self.assertIn("BAD: FAILED", summary)
+
+    def test_arguments_as_the_workflow_sends_them(self):
+        good = weekdays(date(2026, 11, 2), date(2026, 12, 11))
+        code, pre, _, _ = self.run_main(["--years", "5", "--", "GOOD", "brk.b"], {"meta": {}, "dates": []},
+                                        {"yahoo": lambda *a: good})
+        self.assertEqual(code, 0)
+        self.assertIn("GOOD", pre)
+        self.assertIn("BRK.B", pre)
 
     def test_refresh_all_repulls_from_earliest_stored_date(self):
         seen = {}

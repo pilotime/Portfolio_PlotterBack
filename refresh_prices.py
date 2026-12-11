@@ -19,7 +19,7 @@ TIINGO_API_KEY environment variable is set. Standard library only.
 Exit status: 0 when every ticker loaded, 1 when any failed (the ones that loaded are
 still written to the page). Data-check warnings never change the exit status.
 """
-import argparse, json, os, statistics, sys, time, urllib.parse, urllib.request, urllib.error
+import argparse, http.client, json, os, statistics, sys, time, urllib.parse, urllib.request, urllib.error
 from datetime import date, datetime, timedelta, timezone
 from pathlib import Path
 
@@ -52,7 +52,7 @@ def http_json(url, headers=None, tries=3, sleep=time.sleep):
                 break                                    # 404 and friends: retrying won't help
             wait = e.headers.get("Retry-After") if e.headers else None
             sleep(float(wait) if wait and wait.isdigit() else 2.0 * (attempt + 1))
-        except (urllib.error.URLError, TimeoutError, ValueError) as e:
+        except (OSError, http.client.HTTPException, ValueError) as e:   # URLError, resets, timeouts, bad JSON
             last = e
             sleep(2.0 * (attempt + 1))
     raise FetchError(str(last))
@@ -166,19 +166,23 @@ def splice(old, new):
     first = min(new)
     overlap = sorted(set(old) & set(new))
     older = {d: v for d, v in old.items() if d < first}
-    if not older:
-        return dict(new), None
     if not overlap:
-        return dict(new), f"no overlap with stored data; {len(older)} older weeks dropped"
-    ratios = [new[d] / old[d] for d in overlap]
-    r = statistics.median(ratios)
+        if older:
+            return dict(new), f"no overlap with stored data; {len(older)} older weeks dropped"
+        return dict(new), None
+    # A distribution rescales all history by one factor; anything else shows up as spread.
+    ratios = {d: new[d] / old[d] for d in overlap}
+    r = statistics.median(ratios.values())
     out = {d: round(v * r, 4) for d, v in older.items()}
     out.update(new)
+    worst = max(ratios, key=lambda d: abs(ratios[d] / r - 1))
+    spread = (max(ratios.values()) - min(ratios.values())) / r
     note = None
-    spread = (max(ratios) - min(ratios)) / r
     if spread > RATIO_SPREAD:
-        note = (f"new and stored prices disagree by up to {spread:.1%} on the overlap "
-                f"(split or data error?); older weeks rescaled by {r:.4f}")
+        note = (f"re-pull disagrees with stored data by up to {spread:.1%} "
+                f"(largest on {worst}: stored {old[worst]}, new {new[worst]}); new values kept")
+        if older:
+            note += f", {len(older)} older weeks rescaled by {r:.4f}"
     return out, note
 
 
