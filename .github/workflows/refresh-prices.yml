@@ -1,0 +1,65 @@
+name: Refresh prices
+
+on:
+  workflow_dispatch:
+    inputs:
+      tickers:
+        description: "Tickers to add or update, separated by spaces or commas (e.g. GOOG BRK.B). Leave blank to refresh every ticker already in the page."
+        required: false
+        default: ""
+      years:
+        description: "Years of history for new tickers"
+        required: false
+        default: "5"
+  schedule:
+    - cron: "17 12 * * 6"   # Saturdays 12:17 UTC, after the week has closed and late fund prices are in
+
+permissions:
+  contents: write
+
+concurrency:
+  group: refresh-prices
+  cancel-in-progress: false
+
+jobs:
+  refresh:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Pull prices
+        id: pull
+        env:
+          TIINGO_API_KEY: ${{ secrets.TIINGO_API_KEY }}
+          TICKERS: ${{ github.event.inputs.tickers }}
+          YEARS: ${{ github.event.inputs.years || '5' }}
+        run: |
+          set -uf   # -f: no filename expansion of ticker input
+          case "$YEARS" in ''|*[!0-9]*) echo "years must be a whole number" >&2; exit 2;; esac
+          list=$(printf '%s' "${TICKERS:-}" | tr ',' ' ' | tr -s ' ')
+          if [ -z "${list// /}" ]; then
+            python3 refresh_prices.py --refresh-all --years "$YEARS"
+          else
+            # shellcheck disable=SC2086  # split the list into separate tickers on purpose
+            python3 refresh_prices.py --years "$YEARS" -- $list
+          fi
+
+      - name: Commit updated prices
+        # Runs even if some tickers failed, so the ones that loaded are kept.
+        if: success() || failure()
+        run: |
+          if git diff --quiet -- portfolio-plotter.html; then
+            echo "No price changes to commit."
+            exit 0
+          fi
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add portfolio-plotter.html
+          git commit -m "Refresh prices $(date -u +%Y-%m-%d)"
+          for i in 1 2 3; do
+            git pull --rebase && git push && exit 0
+            sleep $((i * 5))
+          done
+          echo "Push failed after 3 attempts" >&2
+          exit 1
